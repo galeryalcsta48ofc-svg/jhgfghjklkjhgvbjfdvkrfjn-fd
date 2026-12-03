@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab Fleet Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at 15% 10%, rgba(14, 165, 233, 0.12), transparent 35%),
+                  radial-gradient(circle at 85% 15%, rgba(139, 92, 246, 0.12), transparent 35%),
+                  #050811;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .glass-hover:hover {
+      border-color: rgba(56, 189, 248, 0.38);
+      box-shadow: 0 10px 30px -10px rgba(14, 165, 233, 0.18);
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.75); }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(1.8); opacity: 0; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    .pulse-ring { animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- Top Navigation / Connection Bar -->
+  <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <i data-lucide="cpu" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Colab Fleet Control</h1>
+            <span id="conn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+              <span id="conn-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+              <span id="conn-text">CONNECTING</span>
+            </span>
+            <span id="ping-badge" class="hidden sm:inline-block px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-900 text-slate-400 border border-slate-800">-- ms</span>
+          </div>
+          <p id="server-clock" class="text-xs text-slate-400 font-mono mt-0.5">Menunggu sinkronisasi VPS...</p>
+        </div>
+      </div>
+
+      <!-- Connection Inputs & Quick Controls -->
+      <div class="flex flex-wrap items-center gap-2 w-full xl:w-auto">
+        <div class="flex items-center bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 flex-1 sm:flex-initial min-w-[230px]">
+          <i data-lucide="globe" class="w-4 h-4 text-sky-400 mr-2 shrink-0"></i>
+          <input id="input-api-url" type="text" placeholder="https://xxx.trycloudflare.com atau http://localhost:7860"
+            class="bg-transparent text-xs font-mono text-slate-200 focus:outline-none w-full" />
+        </div>
+
+        <div class="flex items-center bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 w-40">
+          <i data-lucide="key-round" class="w-4 h-4 text-amber-400 mr-2 shrink-0"></i>
+          <input id="input-secret" type="password" placeholder="WEBHOOK_SECRET"
+            class="bg-transparent text-xs font-mono text-slate-200 focus:outline-none w-full" />
+          <button id="btn-toggle-secret" type="button" class="text-slate-500 hover:text-slate-300 ml-1" title="Lihat/Sembunyikan Secret">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <select id="select-poll" class="bg-slate-900/90 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none">
+          <option value="1000">Poll 1s</option>
+          <option value="2000" selected>Poll 2s</option>
+          <option value="5000">Poll 5s</option>
+          <option value="0">Poll Off</option>
+        </select>
+
+        <button id="btn-alert-toggle" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900/90 text-xs font-medium text-slate-300 hover:border-slate-700 flex items-center gap-1.5" title="Notifikasi Suara & Browser">
+          <i data-lucide="bell-off" class="w-3.5 h-3.5 text-slate-400"></i>
+          <span class="hidden sm:inline">Alert</span>
+        </button>
+
+        <button id="btn-refresh-now" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg shadow-sky-600/20">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span>Sync</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1600px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Manual Login VNC Banner (Hidden unless active) -->
+    <section id="manual-login-banner" class="hidden rounded-2xl border border-emerald-500/40 bg-emerald-950/35 p-4 sm:p-5 backdrop-blur-md">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+            <i data-lucide="monitor" class="w-5 h-5 text-emerald-400"></i>
+          </div>
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-emerald-300">
+              Mode Login Manual VNC Aktif — <span id="manual-login-worker-label">Worker 1</span>
+            </h2>
+            <p class="text-xs sm:text-sm text-emerald-100/80 mt-0.5">
+              Orchestrator dijeda sementara. Login akun Google di layar noVNC sampai notebook Colab terbuka, lalu klik tombol simpan di kanan.
+            </p>
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+              <span class="text-xs font-mono text-emerald-300/90">URL noVNC:</span>
+              <input id="input-vnc-url" type="text" value="http://localhost:6080/vnc.html"
+                class="bg-slate-950/70 border border-emerald-500/30 rounded-md px-2.5 py-1 text-xs font-mono text-emerald-200 w-64 focus:outline-none" />
+              <button id="btn-open-vnc" type="button" class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-slate-700 flex items-center gap-1.5">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka noVNC
+              </button>
+            </div>
+          </div>
+        </div>
+        <button id="btn-stop-manual-login" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 shrink-0">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          Selesai Login &amp; Jalankan Worker
+        </button>
+      </div>
+    </section>
+
+    <!-- Offline / CORS Warning Banner -->
+    <section id="offline-banner" class="hidden rounded-2xl border border-rose-500/35 bg-rose-950/30 p-4 text-xs sm:text-sm text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <i data-lucide="wifi-off" class="w-5 h-5 text-rose-400 shrink-0 mt-0.5"></i>
+        <div>
+          <p class="font-semibold text-rose-300">Tidak terhubung ke API VPS (<span id="offline-url" class="font-mono"></span>)</p>
+          <p id="offline-reason" class="text-rose-200/80 mt-0.5">Pastikan endpoint HTTPS tunnel atau SSH tunnel aktif dan URL di bar atas sudah benar.</p>
+        </div>
+      </div>
+      <div class="flex gap-2 shrink-0">
+        <button onclick="setPresetUrl('http://localhost:7860')" class="px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-sky-500 text-xs font-mono text-slate-200">Pakai localhost:7860</button>
+      </div>
+    </section>
+
+    <!-- KPI Cards & Orchestrator Controls -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <!-- KPI 1: Active Worker & Shift -->
+      <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Active Worker</span>
+          <span id="global-phase-badge" class="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">--</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between">
+          <div id="kpi-active-worker" class="text-2xl font-extrabold text-white">-</div>
+          <div id="kpi-shift-timer" class="text-xs font-mono text-sky-300">00:00:00</div>
+        </div>
+        <div class="mt-3">
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="kpi-shift-bar" class="h-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all duration-500" style="width: 0%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-500 font-mono mt-1">
+            <span>Shift Progress</span>
+            <span id="kpi-shift-limit">Max 6h</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI 2: Total GPU Runtime -->
+      <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Total GPU Runtime</span>
+          <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <div class="mt-2">
+          <div id="kpi-total-gpu" class="text-2xl font-extrabold text-white">0.0 jam</div>
+          <p id="kpi-total-hb" class="text-xs text-slate-400 font-mono mt-1">0 heartbeats tercatat</p>
+        </div>
+        <div class="mt-2 text-[11px] text-slate-500 font-mono" id="kpi-avg-boot">Avg boot: --s</div>
+      </div>
+
+      <!-- KPI 3: Fleet Success Rate -->
+      <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Fleet Success Rate</span>
+          <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2">
+          <div id="kpi-success-rate" class="text-2xl font-extrabold text-emerald-400">0%</div>
+          <span id="kpi-attempts-summary" class="text-xs font-mono text-slate-400">(0/0)</span>
+        </div>
+        <div class="mt-3 flex items-center gap-3 text-[11px] font-mono">
+          <span class="text-emerald-400" id="kpi-ready-profiles">0/8 Profil Siap</span>
+          <span class="text-slate-600">|</span>
+          <span class="text-amber-400" id="kpi-downtime-status">Window Aktif</span>
+        </div>
+      </div>
+
+      <!-- KPI 4: VPS Hardware Telemetry -->
+      <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">VPS Health</span>
+          <span id="vps-uptime" class="text-[11px] font-mono text-slate-400">up --</span>
+        </div>
+        <div class="mt-2 space-y-2 text-xs font-mono">
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5"><span class="text-slate-400">CPU</span><span id="vps-cpu-txt" class="text-slate-200">0%</span></div>
+            <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="vps-cpu-bar" class="h-full bg-sky-400 transition-all" style="width:0%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5"><span class="text-slate-400">RAM</span><span id="vps-ram-txt" class="text-slate-200">0 / 0 MB</span></div>
+            <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="vps-ram-bar" class="h-full bg-violet-400 transition-all" style="width:0%"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5"><span class="text-slate-400">Disk</span><span id="vps-disk-txt" class="text-slate-200">0 / 0 GB</span></div>
+            <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="vps-disk-bar" class="h-full bg-emerald-400 transition-all" style="width:0%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI 5: Orchestrator Quick Actions -->
+      <div class="glass rounded-2xl p-4 flex flex-col justify-between">
+        <span class="text-xs font-medium text-slate-400 uppercase tracking-wider">Kontrol Cepat</span>
+        <div class="grid grid-cols-2 gap-2 mt-2.5">
+          <button id="btn-force-rotate" type="button" class="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-semibold text-amber-300 flex items-center justify-center gap-1.5">
+            <i data-lucide="skip-forward" class="w-3.5 h-3.5"></i> Rotate
+          </button>
+          <button id="btn-pause-resume" type="button" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5">
+            <i data-lucide="pause" class="w-3.5 h-3.5"></i> <span>Pause</span>
+          </button>
+          <button id="btn-export-report" type="button" class="px-2.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Report
+          </button>
+          <button id="btn-reset-metrics" type="button" class="px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 flex items-center justify-center gap-1.5">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="glass rounded-2xl p-4 sm:p-5 lg:col-span-2">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Performa Worker 1–8 (Sukses vs Gagal &amp; Boot Time)</h3>
+            <p class="text-xs text-slate-400">Perbandingan reliabilitas dan kecepatan cold-boot tiap akun</p>
+          </div>
+        </div>
+        <div class="h-60">
+          <canvas id="perfChart"></canvas>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Distribusi Jam GPU Aktif</h3>
+            <p class="text-xs text-slate-400">Total kontribusi runtime per worker (menit)</p>
+          </div>
+        </div>
+        <div class="h-60 flex items-center justify-center">
+          <canvas id="gpuChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Worker Pool Grid (1-8) -->
+    <section>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="server" class="w-5 h-5 text-sky-400"></i>
+            Worker Fleet (Worker 1 – Worker 8)
+          </h2>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-400">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Active</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Standby</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Cooldown</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Failed</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-violet-400"></span>Needs Login</span>
+        </div>
+      </div>
+
+      <div id="worker-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- Rendered by JS -->
+      </div>
+    </section>
+
+    <!-- Bottom Split: Live Screenshot + Filterable Console / Timeline -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <!-- Live Screenshot Panel -->
+      <div class="glass rounded-2xl p-4 sm:p-5 xl:col-span-5 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="camera" class="w-4 h-4 text-sky-400"></i>
+              Live Colab Screen
+            </h3>
+            <p id="screenshot-meta" class="text-[11px] font-mono text-slate-400 mt-0.5">Menunggu frame...</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+              <input id="chk-auto-shot" type="checkbox" checked class="rounded border-slate-700 bg-slate-900 text-sky-500" />
+              Auto
+            </label>
+            <button id="btn-refresh-shot" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">Refresh</button>
+            <button id="btn-expand-shot" type="button" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700" title="Perbesar">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="relative flex-1 min-h-[280px] rounded-xl bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center group cursor-pointer" onclick="openLightbox()">
+          <img id="live-screenshot" alt="Live Colab Debug" class="hidden w-full h-full object-contain max-h-[380px]" />
+          <div id="screenshot-placeholder" class="text-xs font-mono text-slate-500 text-center px-4">
+            Belum ada screenshot tersedia dari VPS
+          </div>
+        </div>
+      </div>
+
+      <!-- Console Logs & Timeline Panel -->
+      <div class="glass rounded-2xl p-4 sm:p-5 xl:col-span-7 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+            <button id="tab-logs" onclick="switchConsoleTab('logs')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-sky-600 text-white">Live Console</button>
+            <button id="tab-timeline" onclick="switchConsoleTab('timeline')" class="px-3 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white">Event Timeline</button>
+          </div>
+
+          <div id="log-controls" class="flex flex-wrap items-center gap-1.5">
+            <select id="filter-log-level" class="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none">
+              <option value="ALL">ALL LEVEL</option>
+              <option value="INFO">INFO</option>
+              <option value="WARNING">WARNING</option>
+              <option value="ERROR">ERROR</option>
+            </select>
+            <select id="filter-log-worker" class="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none">
+              <option value="ALL">Semua Worker</option>
+              <option value="Worker 1">Worker 1</option>
+              <option value="Worker 2">Worker 2</option>
+              <option value="Worker 3">Worker 3</option>
+              <option value="Worker 4">Worker 4</option>
+              <option value="Worker 5">Worker 5</option>
+              <option value="Worker 6">Worker 6</option>
+              <option value="Worker 7">Worker 7</option>
+              <option value="Worker 8">Worker 8</option>
+            </select>
+            <input id="filter-log-search" type="text" placeholder="Cari log..." class="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-200 w-28 sm:w-36 focus:outline-none" />
+            <label class="flex items-center gap-1 text-[11px] text-slate-300 px-1.5 cursor-pointer select-none">
+              <input id="chk-autoscroll" type="checkbox" checked class="rounded border-slate-700 bg-slate-900 text-sky-500" />
+              Scroll
+            </label>
+            <button id="btn-copy-logs" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700">Copy</button>
+            <button id="btn-download-logs" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 border border-slate-700">.log</button>
+          </div>
+        </div>
+
+        <!-- Logs View -->
+        <div id="panel-logs" class="flex-1 h-[360px] overflow-y-auto rounded-xl bg-slate-950/90 border border-slate-800 p-3 font-mono text-[11.5px] leading-relaxed space-y-1">
+          <div class="text-slate-500">Menunggu stream log...</div>
+        </div>
+
+        <!-- Event Timeline View -->
+        <div id="panel-timeline" class="hidden flex-1 h-[360px] overflow-y-auto rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-2">
+          <div class="text-xs font-mono text-slate-500">Belum ada riwayat event.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Worker Detail Modal -->
+  <div id="worker-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-700">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 id="modal-worker-title" class="text-base font-bold text-white">Detail Worker</h3>
+          <p id="modal-worker-sub" class="text-xs font-mono text-slate-400 mt-0.5">-</p>
+        </div>
+        <button onclick="closeWorkerModal()" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="modal-worker-body" class="p-5 overflow-y-auto space-y-4 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div id="lightbox-modal" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4" onclick="closeLightbox()">
+    <button class="absolute top-4 right-4 p-2 rounded-xl bg-slate-800/80 text-white hover:bg-slate-700">
+      <i data-lucide="x" class="w-5 h-5"></i>
+    </button>
+    <img id="lightbox-img" alt="Fullscreen Screenshot" class="max-w-full max-h-[92vh] rounded-xl border border-slate-700 shadow-2xl" onclick="event.stopPropagation()" />
+  </div>
+
+  <script>
+    const state = {
+      apiBase: localStorage.getItem('cr_api_base') || 'http://localhost:7860',
+      secret: localStorage.getItem('cr_secret') || '',
+      vncBase: localStorage.getItem('cr_vnc_base') || 'http://localhost:6080/vnc.html',
+      pollMs: Number(localStorage.getItem('cr_poll_ms') ?? 2000),
+      alertsEnabled: localStorage.getItem('cr_alerts') === '1',
+      statusData: null,
+      logsData: [],
+      eventsData: [],
+      lastShotUrl: null,
+      lastShotTs: 0,
+      lastActiveWorker: null,
+      lastPhase: null,
+      pollTimer: null,
+      consoleTab: 'logs',
+      perfChart: null,
+      gpuChart: null,
+      selectedModalWorker: null,
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtDuration(sec) {
+      sec = Math.max(0, Math.floor(Number(sec || 0)));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+    }
+
+    function fmtShortDur(sec) {
+      sec = Math.max(0, Number(sec || 0));
+      if (sec < 60) return `${sec.toFixed(0)}s`;
+      if (sec < 3600) return `${(sec / 60).toFixed(1)}m`;
+      return `${(sec / 3600).toFixed(2)}h`;
+    }
+
+    function showToast(msg, type = 'info') {
+      const colors = {
+        success: 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200',
+        error: 'border-rose-500/40 bg-rose-950/90 text-rose-200',
+        warning: 'border-amber-500/40 bg-amber-950/90 text-amber-200',
+        info: 'border-sky-500/40 bg-slate-900/95 text-sky-200',
+      };
+      const div = document.createElement('div');
+      div.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all ${colors[type] || colors.info}`;
+      div.textContent = msg;
+      el('toast-container').appendChild(div);
+      setTimeout(() => {
+        div.style.opacity = '0';
+        setTimeout(() => div.remove(), 300);
+      }, 3600);
+    }
+
+    function playChime(freq = 660) {
+      if (!state.alertsEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch (_) {}
+    }
+
+    function sendBrowserAlert(title, body, freq) {
+      playChime(freq);
+      if (state.alertsEnabled && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    }
+
+    function cleanBaseUrl(url) {
+      return String(url || '').trim().replace(/\/+$/, '');
+    }
+
+    function setPresetUrl(url) {
+      el('input-api-url').value = url;
+      state.apiBase = cleanBaseUrl(url);
+      localStorage.setItem('cr_api_base', state.apiBase);
+      syncAll(true);
+    }
+
+    function normalizeWorkers(raw) {
+      let arr = [];
+      if (Array.isArray(raw)) {
+        arr = raw.map((w, i) => ({ worker_id: w.worker_id || w.id || i + 1, ...w }));
+      } else if (raw && typeof raw === 'object') {
+        arr = Object.entries(raw).map(([k, v]) => ({ worker_id: Number(k), ...v }));
+      }
+      if (arr.length === 0) {
+        arr = Array.from({ length: 8 }, (_, i) => ({ worker_id: i + 1, status: 'standby' }));
+      }
+      return arr.sort((a, b) => a.worker_id - b.worker_id);
+    }
+
+    async function apiFetch(path, options = {}) {
+      const base = cleanBaseUrl(state.apiBase);
+      if (!base) throw new Error('Endpoint VPS belum diisi');
+      const headers = new Headers(options.headers || {});
+      if (state.secret) headers.set('X-Webhook-Secret', state.secret);
+      const res = await fetch(`${base}${path}`, { ...options, headers });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const j = await res.json();
+          detail = j.detail || j.error || detail;
+        } catch (_) {}
+        throw new Error(detail);
+      }
+      return res;
+    }
+
+    async function sendAction(path, label, bodyObj = {}) {
+      if (!state.secret) {
+        showToast('Isi WEBHOOK_SECRET terlebih dahulu di bar atas.', 'warning');
+        el('input-secret').focus();
+        return;
+      }
+      try {
+        const res = await apiFetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ secret: state.secret, ...bodyObj }),
+        });
+        const data = await res.json().catch(() => ({}));
+        showToast(data.message || `${label} berhasil`, 'success');
+        await syncAll(true);
+      } catch (err) {
+        showToast(`${label} gagal: ${err.message}`, 'error');
+      }
+    }
+
+    function initCharts() {
+      const perfCtx = el('perfChart').getContext('2d');
+      state.perfChart = new Chart(perfCtx, {
+        type: 'bar',
+        data: {
+          labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'],
+          datasets: [
+            { label: 'Sukses', data: Array(8).fill(0), backgroundColor: 'rgba(16, 185, 129, 0.78)', borderRadius: 6, stack: 's1' },
+            { label: 'Gagal', data: Array(8).fill(0), backgroundColor: 'rgba(244, 63, 94, 0.72)', borderRadius: 6, stack: 's1' },
+            {
+              label: 'Avg Boot (s)',
+              data: Array(8).fill(0),
+              type: 'line',
+              yAxisID: 'y1',
+              borderColor: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.2)',
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 3,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 11 } } },
+          },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: { beginAtZero: true, ticks: { color: '#94a3b8', precision: 0 }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y1: { position: 'right', beginAtZero: true, ticks: { color: '#38bdf8' }, grid: { drawOnChartArea: false } },
+          },
+        },
+      });
+
+      const gpuCtx = el('gpuChart').getContext('2d');
+      state.gpuChart = new Chart(gpuCtx, {
+        type: 'doughnut',
+        data: {
+          labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'],
+          datasets: [{
+            data: Array(8).fill(0),
+            backgroundColor: ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#fb7185', '#a78bfa', '#2dd4bf', '#f472b6'],
+            borderColor: '#0f172a',
+            borderWidth: 2,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'right', labels: { color: '#cbd5e1', boxWidth: 12, font: { family: 'JetBrains Mono', size: 11 } } },
+          },
+        },
+      });
+    }
+
+    function updateCharts(workers) {
+      if (!state.perfChart || !state.gpuChart) return;
+      state.perfChart.data.datasets[0].data = workers.map((w) => Number(w.total_success ?? w.success_count ?? 0));
+      state.perfChart.data.datasets[1].data = workers.map((w) => Number(w.total_failures ?? w.fail_count ?? 0));
+      state.perfChart.data.datasets[2].data = workers.map((w) => Number(w.avg_boot_sec ?? w.last_boot_sec ?? 0));
+      state.perfChart.update('none');
+
+      const mins = workers.map((w) => Number(((w.total_runtime_sec || 0) / 60).toFixed(1)));
+      const hasRuntime = mins.some((m) => m > 0);
+      state.gpuChart.data.datasets[0].data = hasRuntime ? mins : Array(8).fill(0.01);
+      state.gpuChart.update('none');
+    }
+
+    function getStatusStyle(status) {
+      const s = String(status || 'standby').toLowerCase();
+      if (s === 'active' || s === 'ready' || s === 'running') {
+        return { label: s.toUpperCase(), cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35', dot: 'bg-emerald-400', pulse: true };
+      }
+      if (s === 'cooldown') {
+        return { label: 'COOLDOWN', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35', dot: 'bg-amber-400', pulse: false };
+      }
+      if (s === 'failed' || s === 'error') {
+        return { label: 'FAILED', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35', dot: 'bg-rose-400', pulse: false };
+      }
+      if (s === 'needs_login' || s === 'no_cookie') {
+        return { label: 'NEEDS LOGIN', cls: 'bg-violet-500/15 text-violet-300 border-violet-500/35', dot: 'bg-violet-400', pulse: false };
+      }
+      if (s === 'manual_login') {
+        return { label: 'LOGIN VNC', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35', dot: 'bg-cyan-400', pulse: true };
+      }
+      return { label: s.toUpperCase(), cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35', dot: 'bg-sky-400', pulse: false };
+    }
+
+    function renderWorkers(workers) {
+      const grid = el('worker-grid');
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      grid.innerHTML = workers.map((w) => {
+        const wid = w.worker_id;
+        const st = getStatusStyle(w.status);
+        const attempts = Number(w.total_attempts ?? (Number(w.total_success || 0) + Number(w.total_failures || 0)));
+        const success = Number(w.total_success ?? w.success_count ?? 0);
+        const rate = attempts > 0 ? Math.round((success / attempts) * 100) : Number(w.success_rate_pct || 0);
+        const profileReady = w.profile_ready ?? w.cookie_available ?? false;
+        const cdRem = w.cooldown_until_ts ? Math.max(0, w.cooldown_until_ts - nowSec) : 0;
+        const gpuLabel = w.gpu_name ? `${escapeHtml(w.gpu_name)}` : '-';
+        const hbCount = Number(w.heartbeat_count || 0);
+        const runtimeStr = fmtShortDur(w.total_runtime_sec || 0);
+        const avgBoot = w.avg_boot_sec ? `${Number(w.avg_boot_sec).toFixed(1)}s` : '--';
+        const lastErr = w.last_error ? escapeHtml(w.last_error) : '';
+
+        return `
+          <div class="glass glass-hover rounded-2xl p-4 flex flex-col justify-between transition-all ${st.pulse ? 'ring-1 ring-emerald-500/40' : ''}">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                  <div class="relative flex items-center justify-center w-3 h-3">
+                    ${st.pulse ? `<span class="absolute w-3 h-3 rounded-full ${st.dot} pulse-ring"></span>` : ''}
+                    <span class="w-2.5 h-2.5 rounded-full ${st.dot}"></span>
+                  </div>
+                  <h3 class="text-sm font-bold text-white">Worker ${wid}</h3>
+                </div>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${st.cls}">${st.label}</span>
+              </div>
+
+              <div class="mt-2.5 flex items-center justify-between text-[11px] font-mono">
+                <span class="${profileReady ? 'text-emerald-400' : 'text-violet-300'}">
+                  ${profileReady ? '● Profil Siap' : '○ Perlu Login VNC'}
+                </span>
+                <span class="text-slate-400">${success}/${attempts} (${rate}%)</span>
+              </div>
+
+              <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1.5">
+                <div class="h-full ${rate >= 70 ? 'bg-emerald-500' : rate >= 40 ? 'bg-amber-500' : 'bg-sky-500'} transition-all" style="width:${rate}%"></div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-[11px] font-mono bg-slate-950/55 border border-slate-800/80 rounded-xl p-2.5">
+                <div><span class="text-slate-500">GPU:</span> <span class="text-slate-200">${gpuLabel}</span></div>
+                <div><span class="text-slate-500">HB:</span> <span class="text-slate-200">${hbCount}</span></div>
+                <div><span class="text-slate-500">Runtime:</span> <span class="text-sky-300">${runtimeStr}</span></div>
+                <div><span class="text-slate-500">Boot:</span> <span class="text-slate-200">${avgBoot}</span></div>
+                <div class="col-span-2 flex justify-between">
+                  <span class="text-slate-500">${cdRem > 0 ? 'Cooldown:' : 'Sukses Terakhir:'}</span>
+                  <span class="${cdRem > 0 ? 'text-amber-300' : 'text-slate-300'}">${cdRem > 0 ? fmtDuration(cdRem) : escapeHtml(w.last_success_at || 'Belum pernah')}</span>
+                </div>
+              </div>
+
+              ${lastErr ? `
+                <div class="mt-2.5 px-2.5 py-2 rounded-lg bg-rose-950/40 border border-rose-500/25 text-[11px] font-mono text-rose-300 line-clamp-2" title="${lastErr}">
+                  ${lastErr}
+                </div>
+              ` : `
+                <div class="mt-2.5 px-2.5 py-2 rounded-lg bg-slate-900/50 border border-slate-800/60 text-[11px] font-mono text-slate-500">
+                  Tidak ada error tercatat
+                </div>
+              `}
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 mt-3 pt-3 border-t border-slate-800/80">
+              <button onclick="sendAction('/api/switch-worker/${wid}', 'Switch Worker ${wid}')" class="px-2 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/30 text-[11px] font-semibold text-sky-300 transition">
+                Jalankan
+              </button>
+              <button onclick="sendAction('/api/login-session/start/${wid}', 'Login VNC Worker ${wid}')" class="px-2 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 transition">
+                Login VNC
+              </button>
+              <button onclick="openWorkerModal(${wid})" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 transition">
+                Detail
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLogs() {
+      const container = el('panel-logs');
+      const levelFilter = el('filter-log-level').value;
+      const workerFilter = el('filter-log-worker').value;
+      const query = el('filter-log-search').value.trim().toLowerCase();
+
+      const filtered = state.logsData.filter((item) => {
+        const text = typeof item === 'string' ? item : `${item.ts || ''} ${item.level || ''} ${item.module || ''} ${item.message || ''}`;
+        if (levelFilter !== 'ALL') {
+          const lvl = typeof item === 'string' ? text : (item.level || '');
+          if (!lvl.toUpperCase().includes(levelFilter)) return false;
+        }
+        if (workerFilter !== 'ALL' && !text.includes(workerFilter)) return false;
+        if (query && !text.toLowerCase().includes(query)) return false;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="text-slate-500">Tidak ada log yang cocok dengan filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((item) => {
+        if (typeof item === 'string') {
+          const cls = item.includes('ERROR') ? 'text-rose-400' : item.includes('WARNING') ? 'text-amber-300' : 'text-slate-300';
+          return `<div class="${cls} break-all">${escapeHtml(item)}</div>`;
+        }
+        const lvl = (item.level || 'INFO').toUpperCase();
+        const badgeCls = lvl === 'ERROR' ? 'text-rose-400' : lvl === 'WARNING' ? 'text-amber-300' : 'text-sky-400';
+        return `
+          <div class="flex gap-2 break-all hover:bg-slate-900/70 px-1 rounded">
+            <span class="text-slate-500 shrink-0">${escapeHtml(item.ts || '')}</span>
+            <span class="${badgeCls} font-semibold w-14 shrink-0">${escapeHtml(lvl)}</span>
+            <span class="text-violet-300 shrink-0">[${escapeHtml(item.module || 'app')}]</span>
+            <span class="text-slate-200">${escapeHtml(item.message || '')}</span>
+          </div>
+        `;
+      }).join('');
+
+      if (el('chk-autoscroll').checked) {
+        container.scrollTop = container.scrollHeight;
+      }
+    }
+
+    function renderTimeline(events) {
+      const box = el('panel-timeline');
+      if (!events || events.length === 0) {
+        box.innerHTML = `<div class="text-xs font-mono text-slate-500">Belum ada riwayat event.</div>`;
+        return;
+      }
+      const typeColor = {
+        READY: 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10',
+        BOOT: 'border-sky-500/40 text-sky-300 bg-sky-500/10',
+        ERROR: 'border-rose-500/40 text-rose-300 bg-rose-500/10',
+        FAILOVER: 'border-amber-500/40 text-amber-300 bg-amber-500/10',
+        COOLDOWN: 'border-amber-500/40 text-amber-300 bg-amber-500/10',
+        LOGIN: 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10',
+        MANUAL_SWITCH: 'border-indigo-500/40 text-indigo-300 bg-indigo-500/10',
+      };
+      box.innerHTML = [...events].reverse().map((ev) => {
+        const cls = typeColor[ev.type] || 'border-slate-700 text-slate-300 bg-slate-800/50';
+        return `
+          <div class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800/80 text-xs">
+            <div class="flex items-start gap-2.5">
+              <span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold border ${cls}">${escapeHtml(ev.type || 'EVENT')}</span>
+              <div>
+                <div class="font-semibold text-slate-200">${ev.worker_id ? `Worker ${ev.worker_id}` : 'Orchestrator'} ${ev.duration_sec ? `<span class="text-slate-400 font-mono text-[11px]">(${Number(ev.duration_sec).toFixed(1)}s)</span>` : ''}</div>
+                <div class="text-slate-400 font-mono text-[11px] mt-0.5 break-all">${escapeHtml(ev.detail || '')}</div>
+              </div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(ev.ts || '')}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openWorkerModal(wid) {
+      if (!state.statusData) return;
+      state.selectedModalWorker = wid;
+      const workers = normalizeWorkers(state.statusData.workers);
+      const w = workers.find((x) => x.worker_id === wid) || { worker_id: wid };
+      const events = (state.eventsData || []).filter((e) => Number(e.worker_id) === wid).slice(-15).reverse();
+
+      el('modal-worker-title').textContent = `Detail Performa — Worker ${wid}`;
+      el('modal-worker-sub').textContent = `Status: ${String(w.status || '-').toUpperCase()} | Profil: ${w.profile_ready ? 'Siap' : 'Belum Login'}`;
+      el('modal-worker-body').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
+          <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800"><div class="text-slate-400 text-[10px]">SUKSES / COBA</div><div class="text-base font-bold text-white mt-0.5">${w.total_success || 0} / ${w.total_attempts || 0}</div></div>
+          <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800"><div class="text-slate-400 text-[10px]">TOTAL GPU</div><div class="text-base font-bold text-sky-300 mt-0.5">${fmtShortDur(w.total_runtime_sec || 0)}</div></div>
+          <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800"><div class="text-slate-400 text-[10px]">AVG BOOT</div><div class="text-base font-bold text-emerald-300 mt-0.5">${w.avg_boot_sec ? Number(w.avg_boot_sec).toFixed(1) + 's' : '--'}</div></div>
+          <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800"><div class="text-slate-400 text-[10px]">HEARTBEAT</div><div class="text-base font-bold text-amber-300 mt-0.5">${w.heartbeat_count || 0}</div></div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono">
+          <div class="text-slate-400 text-[10px] uppercase mb-1">Error Terakhir</div>
+          <div class="text-rose-300 break-all">${escapeHtml(w.last_error || 'Tidak ada error')}</div>
+        </div>
+        <div>
+          <div class="text-slate-400 font-semibold mb-2">Riwayat Event Worker ${wid}</div>
+          <div class="space-y-1.5 font-mono">
+            ${events.length ? events.map((e) => `<div class="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between gap-2"><span><b class="text-sky-300">[${escapeHtml(e.type)}]</b> ${escapeHtml(e.detail)}</span><span class="text-slate-500 shrink-0">${escapeHtml(e.ts)}</span></div>`).join('') : '<div class="text-slate-500">Belum ada event khusus worker ini.</div>'}
+          </div>
+        </div>
+      `;
+      el('worker-modal').classList.remove('hidden');
+    }
+
+    function closeWorkerModal() {
+      el('worker-modal').classList.add('hidden');
+      state.selectedModalWorker = null;
+    }
+
+    function openLightbox() {
+      if (!state.lastShotUrl) return;
+      el('lightbox-img').src = state.lastShotUrl;
+      el('lightbox-modal').classList.remove('hidden');
+    }
+
+    function closeLightbox() {
+      el('lightbox-modal').classList.add('hidden');
+    }
+
+    function switchConsoleTab(tab) {
+      state.consoleTab = tab;
+      if (tab === 'logs') {
+        el('panel-logs').classList.remove('hidden');
+        el('panel-timeline').classList.add('hidden');
+        el('log-controls').classList.remove('hidden');
+        el('tab-logs').className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-sky-600 text-white';
+        el('tab-timeline').className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white';
+      } else {
+        el('panel-logs').classList.add('hidden');
+        el('panel-timeline').classList.remove('hidden');
+        el('log-controls').classList.add('hidden');
+        el('tab-timeline').className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-sky-600 text-white';
+        el('tab-logs').className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-400 hover:text-white';
+      }
+    }
+
+    async function refreshScreenshot() {
+      try {
+        const res = await apiFetch(`/debug/screenshot?t=${Date.now()}`);
+        const blob = await res.blob();
+        if (blob.size < 100) return;
+        if (state.lastShotUrl) URL.revokeObjectURL(state.lastShotUrl);
+        state.lastShotUrl = URL.createObjectURL(blob);
+        el('live-screenshot').src = state.lastShotUrl;
+        el('live-screenshot').classList.remove('hidden');
+        el('screenshot-placeholder').classList.add('hidden');
+        if (!el('lightbox-modal').classList.contains('hidden')) {
+          el('lightbox-img').src = state.lastShotUrl;
+        }
+        el('screenshot-meta').textContent = `Frame diperbarui: ${new Date().toLocaleTimeString('id-ID')}`;
+      } catch (_) {}
+    }
+
+    function updateDashboard(d, rttMs) {
+      state.statusData = d;
+      const workers = normalizeWorkers(d.workers);
+      state.eventsData = d.events || [];
+
+      el('conn-badge').className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+      el('conn-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+      el('conn-text').textContent = 'ONLINE';
+      el('ping-badge').textContent = `${rttMs} ms`;
+      el('offline-banner').classList.add('hidden');
+      el('server-clock').textContent = `VPS Time: ${d.timestamp_wib || '-'} | Mode: ${d.execution_mode || 'headed-novnc'}`;
+
+      // Notification trigger
+      if (state.lastPhase && d.phase && d.phase !== state.lastPhase) {
+        if (d.phase === 'READY') sendBrowserAlert('Colab Worker READY', `Worker ${d.active_worker || ''} aktif menjalankan notebook.`, 780);
+        else if (d.phase === 'COOLDOWN') sendBrowserAlert('Fleet Cooldown', 'Seluruh worker masuk cooldown.', 340);
+      }
+      state.lastPhase = d.phase;
+      state.lastActiveWorker = d.active_worker;
+
+      // Manual Login Banner
+      if (d.manual_login_worker) {
+        el('manual-login-banner').classList.remove('hidden');
+        el('manual-login-worker-label').textContent = `Worker ${d.manual_login_worker}`;
+      } else {
+        el('manual-login-banner').classList.add('hidden');
+      }
+
+      // KPIs
+      el('global-phase-badge').textContent = String(d.phase || 'BOOTING');
+      el('kpi-active-worker').textContent = d.active_worker ? `Worker ${d.active_worker}` : 'Standby';
+      const shiftElapsed = Number(d.shift_elapsed_sec || 0);
+      const shiftLimit = Number(d.shift_limit_sec || 21600);
+      el('kpi-shift-timer').textContent = fmtDuration(shiftElapsed);
+      el('kpi-shift-limit').textContent = `Max ${Math.round(shiftLimit / 3600)}h`;
+      el('kpi-shift-bar').style.width = `${Math.min(100, (shiftElapsed / shiftLimit) * 100)}%`;
+
+      const totalRuntime = workers.reduce((acc, w) => acc + Number(w.total_runtime_sec || 0), 0);
+      const totalHb = workers.reduce((acc, w) => acc + Number(w.heartbeat_count || 0), 0);
+      const totalSucc = workers.reduce((acc, w) => acc + Number(w.total_success || 0), 0);
+      const totalAtt = workers.reduce((acc, w) => acc + Number(w.total_attempts || 0), 0);
+      const readyProfiles = workers.filter((w) => w.profile_ready).length;
+      const bootSamples = workers.map((w) => Number(w.avg_boot_sec || 0)).filter((x) => x > 0);
+      const fleetAvgBoot = bootSamples.length ? (bootSamples.reduce((a, b) => a + b, 0) / bootSamples.length).toFixed(1) : '--';
+
+      el('kpi-total-gpu').textContent = `${(totalRuntime / 3600).toFixed(2)} jam`;
+      el('kpi-total-hb').textContent = `${totalHb} heartbeats tercatat`;
+      el('kpi-avg-boot').textContent = `Avg cold boot: ${fleetAvgBoot}s`;
+
+      const fleetRate = totalAtt > 0 ? Math.round((totalSucc / totalAtt) * 100) : 0;
+      el('kpi-success-rate').textContent = `${fleetRate}%`;
+      el('kpi-attempts-summary').textContent = `(${totalSucc}/${totalAtt})`;
+      el('kpi-ready-profiles').textContent = `${readyProfiles}/8 Profil Siap`;
+      el('kpi-downtime-status').textContent = d.downtime_active ? 'Downtime 02-04 WIB' : 'Jadwal Operasional';
+
+      // VPS Stats
+      const vps = d.vps_stats || {};
+      const cpu = Number(vps.cpu_pct || 0);
+      const ramUsed = Number(vps.ram_used_mb || 0);
+      const ramTotal = Number(vps.ram_total_mb || 1);
+      const diskUsed = Number(vps.disk_used_gb || 0);
+      const diskTotal = Number(vps.disk_total_gb || 1);
+      el('vps-uptime').textContent = `up ${fmtShortDur(d.uptime_sec || 0)}`;
+      el('vps-cpu-txt').textContent = `${cpu.toFixed(1)}%`;
+      el('vps-cpu-bar').style.width = `${Math.min(100, cpu)}%`;
+      el('vps-ram-txt').textContent = `${Math.round(ramUsed)} / ${Math.round(ramTotal)} MB`;
+      el('vps-ram-bar').style.width = `${Math.min(100, (ramUsed / ramTotal) * 100)}%`;
+      el('vps-disk-txt').textContent = `${diskUsed.toFixed(1)} / ${diskTotal.toFixed(1)} GB`;
+      el('vps-disk-bar').style.width = `${Math.min(100, (diskUsed / diskTotal) * 100)}%`;
+
+      // Pause/Resume button
+      const pauseBtn = el('btn-pause-resume');
+      if (d.paused) {
+        pauseBtn.innerHTML = `<i data-lucide="play" class="w-3.5 h-3.5 text-emerald-400"></i> <span>Resume</span>`;
+        pauseBtn.dataset.paused = '1';
+      } else {
+        pauseBtn.innerHTML = `<i data-lucide="pause" class="w-3.5 h-3.5"></i> <span>Pause</span>`;
+        pauseBtn.dataset.paused = '0';
+      }
+
+      renderWorkers(workers);
+      updateCharts(workers);
+      renderTimeline(state.eventsData);
+      if (state.selectedModalWorker) openWorkerModal(state.selectedModalWorker);
+      lucide.createIcons();
+    }
+
+    async function syncAll(forceShot = false) {
+      const t0 = performance.now();
+      try {
+        const statusRes = await apiFetch('/api/status');
+        const rtt = Math.round(performance.now() - t0);
+        const statusJson = await statusRes.json();
+        updateDashboard(statusJson, rtt);
+
+        const logsRes = await apiFetch('/api/logs').catch(() => null);
+        if (logsRes) {
+          const logsJson = await logsRes.json();
+          state.logsData = logsJson.logs || logsJson.lines || (typeof logsJson.raw === 'string' ? logsJson.raw.split('\n') : []);
+          renderLogs();
+        }
+
+        if (forceShot || (el('chk-auto-shot').checked && Date.now() - state.lastShotTs > 4500)) {
+          state.lastShotTs = Date.now();
+          refreshScreenshot();
+        }
+      } catch (err) {
+        el('conn-badge').className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35';
+        el('conn-dot').className = 'w-2 h-2 rounded-full bg-rose-400';
+        el('conn-text').textContent = 'OFFLINE';
+        el('offline-banner').classList.remove('hidden');
+        el('offline-url').textContent = state.apiBase;
+        el('offline-reason').textContent = `Gagal terhubung: ${err.message}`;
+      }
+    }
+
+    function resetPolling() {
+      if (state.pollTimer) clearInterval(state.pollTimer);
+      if (state.pollMs > 0) {
+        state.pollTimer = setInterval(() => syncAll(false), state.pollMs);
+      }
+    }
+
+    // Event Bindings
+    window.addEventListener('DOMContentLoaded', () => {
+      el('input-api-url').value = state.apiBase;
+      el('input-secret').value = state.secret;
+      el('input-vnc-url').value = state.vncBase;
+      el('select-poll').value = String(state.pollMs);
+
+      const updateAlertBtn = () => {
+        el('btn-alert-toggle').innerHTML = state.alertsEnabled
+          ? `<i data-lucide="bell-ring" class="w-3.5 h-3.5 text-emerald-400"></i><span class="hidden sm:inline text-emerald-300">Alert On</span>`
+          : `<i data-lucide="bell-off" class="w-3.5 h-3.5 text-slate-400"></i><span class="hidden sm:inline">Alert</span>`;
+        lucide.createIcons();
+      };
+      updateAlertBtn();
+
+      el('input-api-url').addEventListener('change', (e) => {
+        state.apiBase = cleanBaseUrl(e.target.value);
+        localStorage.setItem('cr_api_base', state.apiBase);
+        syncAll(true);
+      });
+
+      el('input-secret').addEventListener('input', (e) => {
+        state.secret = e.target.value.trim();
+        localStorage.setItem('cr_secret', state.secret);
+      });
+
+      el('input-vnc-url').addEventListener('change', (e) => {
+        state.vncBase = e.target.value.trim();
+        localStorage.setItem('cr_vnc_base', state.vncBase);
+      });
+
+      el('btn-toggle-secret').addEventListener('click', () => {
+        const inp = el('input-secret');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+
+      el('select-poll').addEventListener('change', (e) => {
+        state.pollMs = Number(e.target.value);
+        localStorage.setItem('cr_poll_ms', String(state.pollMs));
+        resetPolling();
+      });
+
+      el('btn-alert-toggle').addEventListener('click', async () => {
+        state.alertsEnabled = !state.alertsEnabled;
+        localStorage.setItem('cr_alerts', state.alertsEnabled ? '1' : '0');
+        if (state.alertsEnabled && 'Notification' in window && Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+        updateAlertBtn();
+        if (state.alertsEnabled) playChime(660);
+      });
+
+      el('btn-refresh-now').addEventListener('click', () => syncAll(true));
+      el('btn-refresh-shot').addEventListener('click', () => refreshScreenshot());
+      el('btn-expand-shot').addEventListener('click', () => openLightbox());
+      el('btn-open-vnc').addEventListener('click', () => window.open(el('input-vnc-url').value, '_blank'));
+      el('btn-stop-manual-login').addEventListener('click', () => sendAction('/api/login-session/stop', 'Simpan & Lanjutkan Orchestrator'));
+      el('btn-force-rotate').addEventListener('click', () => sendAction('/api/force-rotate', 'Force Rotate'));
+
+      el('btn-pause-resume').addEventListener('click', (e) => {
+        const isPaused = e.currentTarget.dataset.paused === '1';
+        sendAction(isPaused ? '/api/resume' : '/api/pause', isPaused ? 'Resume Orchestrator' : 'Pause Orchestrator');
+      });
+
+      el('btn-reset-metrics').addEventListener('click', () => {
+        if (confirm('Reset seluruh statistik performa worker?')) {
+          sendAction('/api/metrics/reset', 'Reset Metrik');
+        }
+      });
+
+      el('btn-export-report').addEventListener('click', () => {
+        if (!state.statusData) return showToast('Belum ada data untuk diexport', 'warning');
+        const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), status: state.statusData, logs: state.logsData }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `colab-fleet-report-${Date.now()}.json`;
+        a.click();
+      });
+
+      ['filter-log-level', 'filter-log-worker', 'filter-log-search'].forEach((id) => {
+        el(id).addEventListener('input', renderLogs);
+        el(id).addEventListener('change', renderLogs);
+      });
+
+      el('btn-copy-logs').addEventListener('click', async () => {
+        const text = el('panel-logs').innerText;
+        await navigator.clipboard.writeText(text);
+        showToast('Log disalin ke clipboard', 'success');
+      });
+
+      el('btn-download-logs').addEventListener('click', () => {
+        const blob = new Blob([el('panel-logs').innerText], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `colab-runner-${Date.now()}.log`;
+        a.click();
+      });
+
+      initCharts();
+      lucide.createIcons();
+      syncAll(true);
+      resetPolling();
+    });
+  </script>
+</body>
+</html>
